@@ -12,7 +12,11 @@ Orchware is a warehouse management system built using Angular (frontend) and ASP
 
 :book: **PDF Documentation**
 [Orchware_Description.pdf](https://viktorshowcasedev.blob.core.windows.net/orchdesc/Orchware_Description.pdf)       
-A detailed description of the system's business logic, design, and development process.
+_A detailed description of the system's business logic, design, and development process._
+
+📺 **System Walkthrough Videos**
+[Orchware - User Registration](http://www.youtube.com/watch?v=Qmji2MDAn3k)     
+_Walkthrough of the user registration flow, input validation, and identity setup with Keycloak._
 
 ----
 
