@@ -193,7 +193,7 @@ It handles **inventory, orders, and shipping operations**, using modern **DDD**,
 🔹 [Payment Rules & Dynamic Configurations](#-payment-rules--dynamic-configuration)  
 🔹 [Payment Simulations](#-bank-payment-simulation--azure-invoice-service)  
 🔹 [Technical Overview](#-technical-overview)        
-🔹 [Technologies Used](#technologies-used) 
+🔹 [Technologies Used](#technologies-used)           
 🔹 [Live Order Flow Telemetry](#-live-order-flow-telemetry-ordertelemetryflow)       
 🔹 [Important — Azure Services & Business Workflows](#important--azure-services--business-workflows)   
 🔹 [Project Structure](#-project-structure)  
