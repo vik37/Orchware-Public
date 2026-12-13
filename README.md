@@ -429,6 +429,37 @@ The Notification Service acts as a centralized, all-in-one hub responsible for h
 
 ---
 
+### 📡 Live Order Flow Telemetry (`OrderTelemetryFlow`)
+
+Orchware streams real-time order workflow telemetry over **SignalR** (`/orderTelemetryFlowHub`), enabling clients to track step-by-step execution (`Active` → `Completed`) across services, background workers, message broker hops, and Azure resources.
+
+* **Tracked Workflow Stages & Nodes:**
+  * **Backoffice (`cmd-confirm`, `handler-confirm`, `db-backoffice`, `ev-order-confirmed`, `pub-order-confirmed`, `bus-queue`):** Order confirmation command handling, persistence, event publication, and broker dispatch.
+  * **Frontoffice (`fo-cons-confirmed`, `db-frontoffice`):** Consumption of confirmation events and synchronization of order state.
+  * **Billing Worker & Azure (`worker-billing`, `az-cosmos`, `az-fn-installments`, `az-blob`, `az-event-grid`):** Background billing execution, Cosmos DB persistence, invoice processing, Blob Storage updates, and Event Grid notifications.
+  * **Notification & Client (`notif-webhook`, `user-inbox`, `pub-invoice-sent`):** Webhook processing, invoice dispatch, and live client updates.
+
+* **Sample SignalR Payload (`OrderTelemetryFlow`):**
+  ```json
+  {
+    "orderId": "536e433e-f36b-1410-8ba3-00c69f4e7aa3",
+    "node": "db-backoffice",
+    "edge": "e-2",
+    "status": "Completed",
+    "service": "Backoffice"
+  }
+
+  * **Test Client & Console Preview:**
+  * Open `tools/telemetry_signalr_test/index.html` using **Live Server** in Visual Studio Code     
+  (e.g., `http://127.0.0.1:5500/index.html`),          
+  replace `[REPLACE with JWT TOKEN]`                  
+  with a valid access token, switch between `localUrl`   (`http://localhost:5184/orderTelemetryFlowHub`) and `dockerUrl` (`http://localhost:6050/orderTelemetryFlowHub`)    
+  as needed, and inspect incoming `OrderTelemetryFlow` events in the browser DevTools Console (`F12`).
+
+<p align="center">
+  <img src="git_docs/images/trelemetry_notif.png" alt="OrderTelemetryFlow SignalR Console Output" width="600" />
+</p>
+
 ## Important – Azure Services & Business Workflows
 
 Orchware uses two Azure Functions and Azure Blob Storage with Event Grid to support its invoice generation, document management, and payment simulation workflows.
