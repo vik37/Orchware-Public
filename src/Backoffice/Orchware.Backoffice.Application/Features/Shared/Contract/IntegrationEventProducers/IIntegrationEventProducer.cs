@@ -3,7 +3,7 @@ namespace Orchware.Backoffice.Application.Features.Shared.Contract.IntegrationEv
 
 public interface IIntegrationEventProducer
 {
-	Task PublishOrderConfirmed(string orderNumber);
+	Task PublishOrderConfirmed(Guid orderId, string orderNumber);
 	Task PublishOrderPacked(string orderNumber);
 	Task PublishOrderApproved(string orderNumber);
 	Task PublishOrderCancelled(string orderNumber);
@@ -13,6 +13,6 @@ public interface IIntegrationEventProducer
 
 	Task PublishPaymentRequest(string orderNumber, decimal amount, string? paymentNumber = null, string? installmentCode = null, string? actionUrl = null);
 
-	Task PaymentRuleChanged(int maxAllowedInstallments, TimeSpan gracePeriod, TimeSpan maximumPaymentPeriod,decimal minimumOrderAmountForDiscount,
+	Task PaymentRuleChanged(int maxAllowedInstallments, TimeSpan gracePeriod, TimeSpan maximumPaymentPeriod, decimal minimumOrderAmountForDiscount,
 								decimal orderAmountDiscountPercentage, decimal payImmediatelyDiscountPercentage);
 }

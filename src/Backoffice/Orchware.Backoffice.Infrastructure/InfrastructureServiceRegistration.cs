@@ -20,6 +20,7 @@ using Orchware.Backoffice.Infrastructure.Files;
 using Orchware.Backoffice.Infrastructure.Files.FileTypes;
 using Orchware.Backoffice.Infrastructure.Identity.Services;
 using Orchware.Backoffice.Infrastructure.IntegrationEvents.EventPublisher;
+using Orchware.Backoffice.Infrastructure.IntegrationEvents.TelemetryEvents;
 using Orchware.Backoffice.Infrastructure.Persistence;
 using Orchware.Backoffice.Infrastructure.Persistence.Repository;
 using Polly;
@@ -77,6 +78,7 @@ public static class InfrastructureServiceRegistration
 
 		services.AddScoped<IBilingTaskRepository, BilingTaskRepository>();
 		services.AddScoped<IOrderCosmosRepository,OrderCosmosRepository>();
+		services.AddScoped<ITelemetryEventPublisher, TelemetryEventPublisher>();
 		#endregion
 
 

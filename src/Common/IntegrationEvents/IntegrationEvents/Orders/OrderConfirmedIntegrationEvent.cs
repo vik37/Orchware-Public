@@ -6,5 +6,6 @@ namespace IntegrationEvents.IntegrationEvents.Orders;
 public record OrderConfirmedIntegrationEvent
 {
 	public Guid MessageId { get; init; } = Guid.NewGuid();
+	public Guid OrderId { get; set; }
 	public string OrderNumber { get; init; } = string.Empty;
 }

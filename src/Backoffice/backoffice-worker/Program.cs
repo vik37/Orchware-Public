@@ -69,7 +69,8 @@ try
 
 	builder.Services.AddInfrastructureServices(builder.Configuration);
 
-	builder.Services.AddOpenTelemetryRegistration(builder.Configuration);
+	builder.Services.AddOpenTelemetryRegistration(builder.Configuration)
+					.AddMassTransitRegistration(builder.Configuration);
 
 	builder.Services.AddCronJob<BillingTaskService>(c =>
 	{

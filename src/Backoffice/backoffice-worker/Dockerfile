@@ -11,6 +11,7 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["src/Backoffice/backoffice-worker/backoffice-worker.csproj", "src/Backoffice/backoffice-worker/"]
+COPY ["src/Common/IntegrationEvents/IntegrationEvents.csproj", "src/Common/IntegrationEvents/"]
 COPY ["src/Backoffice/Orchware.Backoffice.Infrastructure/Orchware.Backoffice.Infrastructure.csproj", "src/Backoffice/Orchware.Backoffice.Infrastructure/"]
 RUN dotnet restore "./src/Backoffice/backoffice-worker/backoffice-worker.csproj"
 COPY . .

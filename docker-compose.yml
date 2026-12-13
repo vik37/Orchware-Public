@@ -121,6 +121,8 @@ services:
     networks:
       - orchware-network
     command: ["redis-server", "--save", "", "--appendonly", "no"]
+    tmpfs:
+      - /data
 
   rabbit:
     image: rabbitmq:3.13-management-alpine
