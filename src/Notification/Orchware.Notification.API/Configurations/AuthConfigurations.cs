@@ -30,7 +30,8 @@ public static class AuthConfigurations
 
 						var path = context.HttpContext.Request.Path;
 						if (!string.IsNullOrEmpty(accessToken) &&
-							path.StartsWithSegments("/notificationHub"))
+							(path.StartsWithSegments("/notificationHub") ||
+								 path.StartsWithSegments("/orderTelemetryFlowHub")))
 						{
 							context.Token = accessToken;
 						}

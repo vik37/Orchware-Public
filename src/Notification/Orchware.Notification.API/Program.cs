@@ -37,6 +37,7 @@ builder.Services.AddAuthRegistration(builder.Configuration)
 
 builder.Services.AddSignalR();
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<IOrderTelemetryFlowService, OrderTelemetryFlowService>();
 
 builder.Services.AddScoped<INotifySender, EmailSender>();
 builder.Services.AddScoped<IOrderCosmosRepository, OrderCosmosRepository>();
@@ -99,6 +100,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapHub<NotificationHub>("/notificationHub");
+app.MapHub<OrderTelemetryHub>("/orderTelemetryFlowHub");
 
 app.MapControllers();
 

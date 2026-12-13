@@ -9,6 +9,7 @@ using Orchware.Notification.API.Abstraction;
 using Orchware.Notification.API.Infrastructure.AzCosmos;
 using Orchware.Notification.API.Infrastructure.AzCosmos.Entity;
 using Orchware.Notification.API.Models;
+using Orchware.Notification.API.Models.Constants;
 using System.Collections.Concurrent;
 
 namespace Orchware.Notification.API.Controllers;
@@ -21,16 +22,18 @@ public class EmailController : ControllerBase
 	private readonly IOrderCosmosRepository _orderCosmosRepository;
 	private readonly ILogger<EmailController> _logger;
 	private readonly IPublishEndpoint _publishEndpoint;
+	private readonly IOrderTelemetryFlowService _orderTelemetryFlow;
 
 	private static readonly ConcurrentDictionary<string, byte> _activeProcessingOrders = new();
 
 	public EmailController(INotifySender sender, IOrderCosmosRepository orderCosmosRepository, ILogger<EmailController> logger,
-		IPublishEndpoint publishEndpoint)
+		IPublishEndpoint publishEndpoint, IOrderTelemetryFlowService orderTelemetryFlow)
 	{
 		_sender = sender;
 		_orderCosmosRepository = orderCosmosRepository;
 		_logger = logger;
 		_publishEndpoint = publishEndpoint;
+		_orderTelemetryFlow = orderTelemetryFlow;
 	}
 
 	[HttpPost("listener")]
@@ -62,6 +65,9 @@ public class EmailController : ControllerBase
 					continue;
 				}
 
+				string flowOrderId = string.Empty;
+				bool drawingDiagram = false;
+
 				try
 				{
 					var order = await _orderCosmosRepository.GetOrderByOrderNumber(orderNumber);
@@ -71,6 +77,54 @@ public class EmailController : ControllerBase
 						_logger.LogInformation("Order {Num} already processed or not found. Skipping.", orderNumber);
 						continue;
 					}
+
+					#region Draw Diagram Logic
+					flowOrderId = order?.Id?.Split('_')[0] ?? string.Empty;
+
+					if (order?.PaymentInfo?.WillBePaidInFull == true || order?.PaymentInfo?.Installments?.InstallmentNumber == 1)
+					{
+						drawingDiagram = true;
+						await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+						{
+							OrderId = flowOrderId,
+							Node = "az-fn-installments",
+							Edge = "e-15",
+							Service = "Azure"
+						}, ConfirmOrderFlowPathDiagramStatus.Completed);
+
+						await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+						{
+							OrderId = flowOrderId,
+							Node = "az-blob",
+							Edge = "e-16",
+							Service = "Azure"
+						}, ConfirmOrderFlowPathDiagramStatus.Completed);
+
+						await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+						{
+							OrderId = flowOrderId,
+							Node = "az-event-grid",
+							Edge = "e-17",
+							Service = "Azure"
+						}, ConfirmOrderFlowPathDiagramStatus.Active);
+
+						await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+						{
+							OrderId = flowOrderId,
+							Node = "az-event-grid",
+							Edge = "e-17",
+							Service = "Azure"
+						}, ConfirmOrderFlowPathDiagramStatus.Completed);
+
+						await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+						{
+							OrderId = flowOrderId,
+							Node = "notif-webhook",
+							Edge = null,
+							Service = "Notification"
+						}, ConfirmOrderFlowPathDiagramStatus.Active);
+					}
+					#endregion
 
 					int retryCount = 0;
 					while (string.IsNullOrWhiteSpace(order.Invoice?.PdfUrl) && retryCount < 5)
@@ -83,6 +137,28 @@ public class EmailController : ControllerBase
 					if (string.IsNullOrWhiteSpace(order.Invoice?.PdfUrl))
 					{
 						_logger.LogWarning("Order {OrderNumber} still has no PdfUrl after waiting. Skipping.", orderNumber);
+
+						#region Draw Diagram Logic
+						if (!string.IsNullOrWhiteSpace(flowOrderId) && drawingDiagram)
+						{
+							await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+							{
+								OrderId = flowOrderId,
+								Node = "notif-webhook",
+								Edge = null,
+								Service = "Notification"
+							}, ConfirmOrderFlowPathDiagramStatus.Error);
+
+							await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+							{
+								OrderId = flowOrderId,
+								Node = "err-flow",
+								Edge = null,
+								Service = "Error"
+							}, ConfirmOrderFlowPathDiagramStatus.Error);
+						}
+						#endregion
+
 						continue;
 					}
 
@@ -98,6 +174,19 @@ public class EmailController : ControllerBase
 
 						string? installmentCode = order.PaymentInfo?.Installments?.InstallmentCode;
 
+						#region Draw Diagram Logic
+						if (!string.IsNullOrWhiteSpace(flowOrderId) && drawingDiagram)
+						{
+							await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+							{
+								OrderId = flowOrderId,
+								Node = "user-inbox",
+								Edge = "e-11",
+								Service = "Client"
+							}, ConfirmOrderFlowPathDiagramStatus.Active);
+						}
+						#endregion
+
 						await _sender.SendEmailAsync(new EmailModel
 						{
 							To = order.Buyer.PersonalEmail,
@@ -107,6 +196,27 @@ public class EmailController : ControllerBase
 							AttachmentData = pdfBytes,
 							AttachmentFileName = Path.GetFileName(blobUri.LocalPath)
 						});
+
+						#region Draw Diagram Logic
+						if (!string.IsNullOrWhiteSpace(flowOrderId) && drawingDiagram)
+						{
+							await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+							{
+								OrderId = flowOrderId,
+								Node = "user-inbox",
+								Edge = "e-11",
+								Service = "Client"
+							}, ConfirmOrderFlowPathDiagramStatus.Completed);
+
+							await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+							{
+								OrderId = flowOrderId,
+								Node = "pub-invoice-sent",
+								Edge = "e-8b",
+								Service = "Broker"
+							}, ConfirmOrderFlowPathDiagramStatus.Active);
+						}
+						#endregion
 
 						if (order.PaymentInfo?.Installments != null && order.PaymentInfo.NumberOfInstallments >= 1)
 						{
@@ -126,12 +236,54 @@ public class EmailController : ControllerBase
 							});
 						}
 
+						#region Draw Diagram Logic
+						if (!string.IsNullOrWhiteSpace(flowOrderId) && drawingDiagram)
+						{
+							await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+							{
+								OrderId = flowOrderId,
+								Node = "pub-invoice-sent",
+								Edge = "e-8b",
+								Service = "Broker"
+							}, ConfirmOrderFlowPathDiagramStatus.Completed);
+
+							await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+							{
+								OrderId = flowOrderId,
+								Node = "notif-webhook",
+								Edge = null,
+								Service = "Notification"
+							}, ConfirmOrderFlowPathDiagramStatus.Completed);
+						}
+						#endregion
+
 						_logger.LogInformation("Invoice email sent and confirmed for order {orderNumber}", orderNumber);
 						await _orderCosmosRepository.DeleteOrderAsync(order.Id, order.OrderNumber);
 					}
 					catch (Exception emailOrPublishEx)
 					{
 						_logger.LogError(emailOrPublishEx, "Email dispatch or publishing failed for {orderNumber}. Rolling back Cosmos status. Error: {Message}", orderNumber, emailOrPublishEx.Message);
+
+						#region Draw Diagram Logic
+						if (!string.IsNullOrWhiteSpace(flowOrderId) && drawingDiagram)
+						{
+							await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+							{
+								OrderId = flowOrderId,
+								Node = "notif-webhook",
+								Edge = null,
+								Service = "Notification"
+							}, ConfirmOrderFlowPathDiagramStatus.Error);
+
+							await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+							{
+								OrderId = flowOrderId,
+								Node = "err-flow",
+								Edge = null,
+								Service = "Error"
+							}, ConfirmOrderFlowPathDiagramStatus.Error);
+						}
+						#endregion
 
 						try
 						{
@@ -151,6 +303,18 @@ public class EmailController : ControllerBase
 				}
 				catch (Exception generalEx)
 				{
+					#region Draw Diagram Logic
+					if (!string.IsNullOrWhiteSpace(flowOrderId) && drawingDiagram)
+					{
+						await _orderTelemetryFlow.Send(new ConfirmOrderFlowPathDiagram
+						{
+							OrderId = flowOrderId,
+							Node = "err-flow",
+							Edge = null,
+							Service = "Error"
+						}, ConfirmOrderFlowPathDiagramStatus.Error);
+					}
+					#endregion
 					_logger.LogError(generalEx, "Unexpected error processing EventGrid webhook for order {orderNumber}: {Message}", orderNumber, generalEx.Message);
 				}
 				finally

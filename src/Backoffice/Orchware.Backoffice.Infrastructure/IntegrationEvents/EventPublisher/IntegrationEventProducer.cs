@@ -33,9 +33,9 @@ public class IntegrationEventProducer : IIntegrationEventProducer
 									nameof(EmployeeCancelledOrderEvent), orderNumber);
 	}
 
-	public async Task PublishOrderConfirmed(string orderNumber)
+	public async Task PublishOrderConfirmed(Guid orderId, string orderNumber)
 	{
-		await _publishEndpoint.Publish(new OrderConfirmedIntegrationEvent { OrderNumber = orderNumber });
+		await _publishEndpoint.Publish(new OrderConfirmedIntegrationEvent { OrderId = orderId, OrderNumber = orderNumber });
 		_logger.LogInformation("Published {EventType} for order {OrderNumber}",
 									nameof(OrderConfirmedIntegrationEvent), orderNumber);
 	}

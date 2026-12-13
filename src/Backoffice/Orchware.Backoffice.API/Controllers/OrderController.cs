@@ -11,6 +11,9 @@ using Orchware.Backoffice.Application.Features.Orders.Queries.ManagerOrderDetail
 using Orchware.Backoffice.Application.Features.Orders.Queries.OrderBuyerSelectedList;
 using Orchware.Backoffice.Application.Features.Orders.Queries.OrderStatuses;
 using Orchware.Backoffice.Application.Features.Orders.Queries.WarehousemanOrderDetails;
+using Orchware.Backoffice.Domain.Enums;
+using Orchware.Backoffice.Domain.Primitives;
+using Orchware.Backoffice.Infrastructure.IntegrationEvents.TelemetryEvents;
 
 namespace Orchware.Backoffice.API.Controllers;
 
@@ -19,10 +22,12 @@ namespace Orchware.Backoffice.API.Controllers;
 public class OrderController : ControllerBase
 {
 	private readonly IMediator _mediator;
+	private readonly ITelemetryEventPublisher _telemetryEventPublicher;
 
-	public OrderController(IMediator mediator)
+	public OrderController(IMediator mediator, ITelemetryEventPublisher telemetryEventPublisher)
 	{
 		_mediator = mediator;
+		_telemetryEventPublicher = telemetryEventPublisher;
 	}
 
 	/// <summary>
@@ -112,8 +117,42 @@ public class OrderController : ControllerBase
 	[ProducesResponseType(StatusCodes.Status500InternalServerError)]
 	public async Task<IActionResult> OrderConfirm([FromRoute] Guid orderId, CancellationToken token)
 	{
-		await _mediator.Send(new ConfirmOrderCommand(orderId), token);
-		return NoContent();
+		#region Draw Diagram Logic - Active
+		await _telemetryEventPublicher.Pusblish(orderId.ToString(), "cmd-confirm", null, ConfirmOrderFlowDiagramPathStatus.Active);
+		#endregion
+
+		try
+		{
+			await _mediator.Send(new ConfirmOrderCommand(orderId), token);
+
+			#region Draw Diagram Logic - Completed
+			await _telemetryEventPublicher.Pusblish(
+				orderId.ToString(),
+				"cmd-confirm",
+				null,
+				ConfirmOrderFlowDiagramPathStatus.Completed);
+			#endregion
+
+			return NoContent();
+		}
+		catch (Exception)
+		{
+			#region Draw Diagram Logic - Error
+			await _telemetryEventPublicher.Pusblish(
+				orderId.ToString(),
+				"cmd-confirm",
+				null,
+				ConfirmOrderFlowDiagramPathStatus.Error);
+
+			await _telemetryEventPublicher.Pusblish(
+				orderId.ToString(),
+				"err-flow",
+				null,
+				ConfirmOrderFlowDiagramPathStatus.Error);
+			#endregion
+
+			throw;
+		}
 	}
 
 	/// <summary>

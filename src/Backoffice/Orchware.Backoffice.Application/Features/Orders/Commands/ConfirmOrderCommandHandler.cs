@@ -2,6 +2,8 @@
 using Orchware.Backoffice.Application.Features.Shared.CustomExceptions;
 using Orchware.Backoffice.Domain.Entities.Orders;
 using Orchware.Backoffice.Domain.Entities.Proccessing;
+using Orchware.Backoffice.Domain.Enums;
+using Orchware.Backoffice.Domain.Primitives;
 
 namespace Orchware.Backoffice.Application.Features.Orders.Commands;
 
@@ -11,47 +13,92 @@ public class ConfirmOrderCommandHandler : IRequestHandler<ConfirmOrderCommand, U
 {
 	private readonly IOrderRepository _orderRepository;
 	private readonly IBilingTaskRepository _bilingTaskRepository;
+	private readonly ITelemetryEventPublisher _telemetryEventPublicher;
 
-	public ConfirmOrderCommandHandler(IOrderRepository orderRepository, IBilingTaskRepository bilingTaskRepository)
+	public ConfirmOrderCommandHandler(IOrderRepository orderRepository, IBilingTaskRepository bilingTaskRepository, 
+		ITelemetryEventPublisher telemetryEventPublisher)
 	{
 		_orderRepository = orderRepository;
 		_bilingTaskRepository = bilingTaskRepository;
+		_telemetryEventPublicher = telemetryEventPublisher;
 	}
 
 	public async Task<Unit> Handle(ConfirmOrderCommand request, CancellationToken cancellationToken)
 	{
-		if (cancellationToken.IsCancellationRequested)
-			throw new OperationCanceledException();
+		#region Draw Diagram Logic - Active
+		await _telemetryEventPublicher.Pusblish(request.OrderId.ToString(), "handler-confirm", "e-1", ConfirmOrderFlowDiagramPathStatus.Active);
+		#endregion
 
-		await _orderRepository.UnitOfWork.ExecuteAsync(async () =>
+		try
 		{
-			var order = await _orderRepository.GetByIdAsync(request.OrderId);
+			if (cancellationToken.IsCancellationRequested)
+				throw new OperationCanceledException();
 
-			if (order is null)
-				throw new NotFoundException($"Invalid OrderID - Order was not found.");
+			await _orderRepository.UnitOfWork.ExecuteAsync(async () =>
+			{
+				var order = await _orderRepository.GetByIdAsync(request.OrderId);
 
-			var orderHasRegisteredBiling = await _bilingTaskRepository.CheckIfOrderAllreadyRegistered(order.Id);
-			if (orderHasRegisteredBiling)
-				throw new Exception($"Order with number '{order.OrderNumber}' has allready registered Biling Process");
+				if (order is null)
+					throw new NotFoundException($"Invalid OrderID - Order was not found.");
 
-			if (order.Status == OrderStatus.Confirmed)
-				return;
+				var orderHasRegisteredBiling = await _bilingTaskRepository.CheckIfOrderAllreadyRegistered(order.Id);
 
-			order.SetStatus(OrderStatus.Confirmed);
-			await _orderRepository.UpdateAsync(order);
+				if (orderHasRegisteredBiling)
+					throw new Exception($"Order with number '{order.OrderNumber}' has allready registered Biling Process");
 
-			var installment = order.PaymentInfo.Installments?.FirstOrDefault();
+				if (order.Status == OrderStatus.Confirmed)
+					return;
 
-			var billingTask = new BillingTask(
-				order.Id,
-				order.PaymentInfo.WillBePaidInFull,
-				installment?.Id,
-				order.PaymentInfo.NumberOfInstallments);
+				#region Draw Diagram Logic - Active
+				await _telemetryEventPublicher.Pusblish(order.Id.ToString(), "db-backoffice", "e-2", ConfirmOrderFlowDiagramPathStatus.Active);
+				#endregion
 
-			await _bilingTaskRepository.AddBillingTask(billingTask, false);
+				order.SetStatus(OrderStatus.Confirmed);
+				await _orderRepository.UpdateAsync(order);
 
-		}, cancellationToken);
+				var installment = order.PaymentInfo.Installments?.FirstOrDefault();
 
-		return Unit.Value;
+				var billingTask = new BillingTask(
+					order.Id,
+					order.PaymentInfo.WillBePaidInFull,
+					installment?.Id,
+					order.PaymentInfo.NumberOfInstallments);
+
+				await _bilingTaskRepository.AddBillingTask(billingTask, false);
+
+				#region Draw Diagram Logic - Completed
+				await _telemetryEventPublicher.Pusblish(order.Id.ToString(), "db-backoffice", "e-2", ConfirmOrderFlowDiagramPathStatus.Completed);
+				#endregion
+
+			}, cancellationToken);
+
+			#region Draw Diagram Logic - Completed
+			await _telemetryEventPublicher.Pusblish(
+				request.OrderId.ToString(),
+				"handler-confirm",
+				"e-1",
+				ConfirmOrderFlowDiagramPathStatus.Completed);
+			#endregion
+
+			return Unit.Value;
+		}
+		catch (Exception)
+		{
+			#region Draw Diagram Logic - Error
+			await _telemetryEventPublicher.Pusblish(
+				request.OrderId.ToString(),
+				"handler-confirm",
+				null,
+				ConfirmOrderFlowDiagramPathStatus.Error);
+
+			await _telemetryEventPublicher.Pusblish(
+				request.OrderId.ToString(),
+				"err-flow",
+				null,
+				ConfirmOrderFlowDiagramPathStatus.Error);
+			#endregion
+
+			throw;
+		}
 	}
 }

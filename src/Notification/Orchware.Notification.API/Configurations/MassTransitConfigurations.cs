@@ -1,8 +1,10 @@
 ﻿using IntegrationEvents.IntegrationEvents.Invoice;
 using IntegrationEvents.IntegrationEvents.Notification;
 using IntegrationEvents.IntegrationEvents.Payment;
+using IntegrationEvents.TelemetryEvents;
 using MassTransit;
 using Orchware.Notification.API.Infrastructure.EventHandlers;
+using Orchware.Notification.API.Infrastructure.EventHandlers.TelemetryFrlows;
 using Orchware.Notification.API.Settings.Models;
 
 namespace Orchware.Notification.API.Configurations;
@@ -25,6 +27,7 @@ public static class MassTransitConfigurations
 			x.AddConsumer<ManagerNotificationMessageIntegrationEventConsumer>();
 			x.AddConsumer<PaymentRejectedIntegrationEventConsumer>();
 			x.AddConsumer<PaymentConfirmedIntegrationEventConsumer>();
+			x.AddConsumer<ConfirmOrderFlowPathConsumer>();
 
 			x.UsingRabbitMq((context, cfg) =>
 			{
@@ -80,6 +83,12 @@ public static class MassTransitConfigurations
 		{
 			e.ConfigureConsumer<PaymentConfirmedIntegrationEventConsumer>(context);
 			e.Bind<PaymentConfirmedIntegrationEvent>();
+		});
+
+		conf.ReceiveEndpoint("order-flow-telemetry-message-queue", e =>
+		{
+			e.ConfigureConsumer<ConfirmOrderFlowPathConsumer>(context);
+			e.Bind<ConfirmOrderFlowPath>();
 		});
 
 		return conf;

@@ -1,5 +1,6 @@
 ﻿using IntegrationEvents.IntegrationEvents.Invoice;
 using IntegrationEvents.IntegrationEvents.Orders;
+using IntegrationEvents.TelemetryEvents;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Orchware.Frontoffice.API.Domain;
@@ -26,9 +27,33 @@ public class InvoiceSentIntegrationEventConsumer : IConsumer<InvoiceSentIntegrat
 			_logger.LogWarning(
 				"Skipping {Event}. Message or OrderNumber is empty.",
 				nameof(InvoiceSentIntegrationEvent));
-
 			return;
 		}
+
+		#region Draw Diagram Logic
+		bool drawingDiagram = context.Message.DrawingDiagram;
+
+		if (drawingDiagram)
+		{
+			await context.Publish(new ConfirmOrderFlowPath
+			{
+				OrderId = context.Message.OrderId,
+				Node = "bus-queue",
+				Edge = "e-8c",
+				Service = "Broker",
+				Status = ConfirmOrderLiveFlowPathStatus.Completed
+			});
+
+			await context.Publish(new ConfirmOrderFlowPath
+			{
+				OrderId = context.Message.OrderId,
+				Node = "fo-cons-invoice",
+				Edge = "e-6",
+				Service = "Frontoffice",
+				Status = ConfirmOrderLiveFlowPathStatus.Active
+			});
+		}
+		#endregion
 
 		var order = await _dbContext.Order
 			.Include(x => x.User)
@@ -40,6 +65,20 @@ public class InvoiceSentIntegrationEventConsumer : IConsumer<InvoiceSentIntegrat
 				"Order not found while processing {Event}. OrderNumber: {OrderNumber}",
 				nameof(InvoiceSentIntegrationEvent),
 				context.Message.OrderNumber);
+
+			#region Draw Diagram Logic
+			if (drawingDiagram)
+			{
+				await context.Publish(new ConfirmOrderFlowPath
+				{
+					OrderId = context.Message.OrderId,
+					Node = "fo-cons-invoice",
+					Edge = "e-6",
+					Service = "Frontoffice",
+					Status = ConfirmOrderLiveFlowPathStatus.Error
+				});
+			}
+			#endregion
 
 			return;
 		}
@@ -60,27 +99,80 @@ public class InvoiceSentIntegrationEventConsumer : IConsumer<InvoiceSentIntegrat
 				order.OrderNumber);
 		}
 
-		var payment = await _dbContext.Payment.Include(x => x.Installments).FirstOrDefaultAsync(x => x.OrderId == order.Id);
+		var payment = await _dbContext.Payment
+			.Include(x => x.Installments)
+			.FirstOrDefaultAsync(x => x.OrderId == order.Id);
 
 		if (payment is null)
 		{
 			var errorMsg = $"CRITICAL: Payment record missing for Order {order.OrderNumber} (ID: {order.Id}).";
 			_logger.LogError(errorMsg);
 
+			#region Draw Diagram Logic
+			if (drawingDiagram)
+			{
+				await context.Publish(new ConfirmOrderFlowPath
+				{
+					OrderId = context.Message.OrderId,
+					Node = "fo-cons-invoice",
+					Edge = "e-6",
+					Service = "Frontoffice",
+					Status = ConfirmOrderLiveFlowPathStatus.Error
+				});
+			}
+			#endregion
+
 			return;
 		}
 
-		if(string.IsNullOrEmpty(context.Message.InstallmentCode))
+		if (string.IsNullOrEmpty(context.Message.InstallmentCode))
 			payment.SetInvoiceUrl(context.Message.InvoiceUrl);
 		else
 			payment.SetInvoiceUrl(context.Message.InstallmentCode, context.Message.InvoiceUrl);
 
+		#region Draw Diagram Logic
+		if (drawingDiagram)
+		{
+			await context.Publish(new ConfirmOrderFlowPath
+			{
+				OrderId = context.Message.OrderId,
+				Node = "db-frontoffice",
+				Edge = "e-7",
+				Service = "Frontoffice",
+				Status = ConfirmOrderLiveFlowPathStatus.Active
+			});
+		}
+		#endregion
+
 		await _dbContext.SaveChangesAsync();
+
+		#region Draw Diagram Logic
+		if (drawingDiagram)
+		{
+			await context.Publish(new ConfirmOrderFlowPath
+			{
+				OrderId = context.Message.OrderId,
+				Node = "db-frontoffice",
+				Edge = "e-7",
+				Service = "Frontoffice",
+				Status = ConfirmOrderLiveFlowPathStatus.Completed
+			});
+
+			await context.Publish(new ConfirmOrderFlowPath
+			{
+				OrderId = context.Message.OrderId,
+				Node = "fo-cons-invoice",
+				Edge = "e-6",
+				Service = "Frontoffice",
+				Status = ConfirmOrderLiveFlowPathStatus.Completed
+			});
+		}
+		#endregion
 
 		_logger.LogInformation(
 			"{Event} processed successfully. Order {OrderNumber} confirmed for user {User}.",
 			nameof(InvoiceSentIntegrationEvent),
 			order.OrderNumber,
-			order.User.Name);
+			order.User?.Name);
 	}
 }

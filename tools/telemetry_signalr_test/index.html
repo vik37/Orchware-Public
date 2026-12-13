@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Order Telemetry Test</title>
+</head>
+<body>
+    <h3>OrderTelemetryFlow SignalR Test</h3>
+    <p>Отвори DevTools Console (F12) за да ги гледаш дојдовните настани.</p>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.5/signalr.min.js"></script>
+    <script>
+        const localUrl = "http://localhost:5184/orderTelemetryFlowHub";
+        const dockerUrl = "http://localhost:6050/orderTelemetryFlowHub";
+
+        const connection = new signalR.HubConnectionBuilder()
+            .withUrl(dockerUrl, {
+                accessTokenFactory: () => "[REPLACE with JWT TOKEN]"
+            })
+            .withAutomaticReconnect()
+            .build();
+
+        window.telemetryConnection = connection;
+
+        connection.on("OrderTelemetryFlow", (data) => {
+            const time = new Date().toLocaleTimeString();
+            console.log(`[${time}] OrderTelemetryFlow:`, JSON.stringify(data, null, 2));
+        });
+
+        connection.onreconnecting((err) => {
+            console.warn("Reconnecting to SignalR...", err);
+        });
+
+        connection.onreconnected((connectionId) => {
+            console.log("Reconnected to SignalR. ConnectionId:", connectionId);
+        });
+
+        connection.start()
+            .then(() => console.log("Connected to SignalR:", localUrl))
+            .catch((err) => console.error("Connection failed:", err));
+    </script>
+</body>
+</html>

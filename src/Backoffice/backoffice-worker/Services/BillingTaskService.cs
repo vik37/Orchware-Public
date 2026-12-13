@@ -1,8 +1,9 @@
 ﻿using backoffice_worker.Abstractions;
 using Orchware.Backoffice.Domain.Entities.Orders;
 using Orchware.Backoffice.Domain.Entities.Proccessing;
+using Orchware.Backoffice.Domain.Enums;
+using Orchware.Backoffice.Domain.Primitives;
 using Orchware.Backoffice.Infrastructure.AZCosmosDB.Abstraction;
-
 
 namespace backoffice_worker.Services;
 
@@ -29,20 +30,37 @@ public class BillingTaskService : CronJobWorker
 				scope.ServiceProvider.GetRequiredService<IBilingTaskRepository>();
 
 			var bilingTask = await billingTaskRepository.GetForProccessing();
+			var diagramOrderIds = new List<Guid>();
 
 			if (bilingTask.Count > 0)
 			{
 				var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 				var orderCosmosDb = scope.ServiceProvider.GetRequiredService<IOrderCosmosRepository>();
+				var telemetryEventPublisher = scope.ServiceProvider.GetRequiredService<ITelemetryEventPublisher>();
 
 				_logger.LogInformation("Billing Task Start Processing!!!");
 				foreach (var billing in bilingTask)
 				{
+					#region Draw Diagram Logic - Active
+					bool drawingDiagram = billing.IsFullPayment || (billing.InstalmentNumber.HasValue && billing.InstalmentNumber == 1);
+					if (drawingDiagram)
+					{
+						diagramOrderIds.Add(billing.OrderId);
+						await telemetryEventPublisher.Pusblish(billing.OrderId.ToString(), "worker-billing", "e-12", ConfirmOrderFlowDiagramPathStatus.Active);
+					}
+					#endregion
+
 					var order = await orderRepository.GetByIdAsync(billing.OrderId);
+
+					#region Draw Diagram Logic - Active
+					if (drawingDiagram)
+						await telemetryEventPublisher.Pusblish(billing.OrderId.ToString(), "worker-billing", "e-12b", ConfirmOrderFlowDiagramPathStatus.Active);
+					#endregion
+
 					bool success = false;
 					if (order != null)
 					{
-						success = await SaveOnCosmosToBeginInvoicePDFCreationProccesing(order, billing, orderCosmosDb);
+						success = await SaveOnCosmosToBeginInvoicePDFCreationProccesing(order, billing, orderCosmosDb, telemetryEventPublisher, drawingDiagram);
 					}
 
 					if (success && billing.IsFullPayment)
@@ -53,6 +71,23 @@ public class BillingTaskService : CronJobWorker
 				}
 
 				await billingTaskRepository.UpdateBulkBillingTask(bilingTask);
+
+				#region Draw Diagram Logic - Completed
+				foreach (var orderId in diagramOrderIds.Distinct())
+				{
+					await telemetryEventPublisher.Pusblish(
+						orderId.ToString(),
+						"worker-billing",
+						"e-12b",
+						ConfirmOrderFlowDiagramPathStatus.Completed);
+
+					await telemetryEventPublisher.Pusblish(
+						orderId.ToString(),
+						"worker-billing",
+						"e-12",
+						ConfirmOrderFlowDiagramPathStatus.Completed);
+				}
+				#endregion
 			}
 		}
 		catch (Exception ex)
@@ -62,7 +97,7 @@ public class BillingTaskService : CronJobWorker
 	}
 
 	private async Task<bool> SaveOnCosmosToBeginInvoicePDFCreationProccesing(Order? order, BillingTask billingTask, 
-		IOrderCosmosRepository orderCosmosRepository)
+		IOrderCosmosRepository orderCosmosRepository, ITelemetryEventPublisher telemetryEventPublisher, bool drawingDiagram = false)
 	{
 		if (order == null)
 		{
@@ -138,17 +173,68 @@ public class BillingTaskService : CronJobWorker
 			CreatedDate = order!.CreatedDate
 		};
 
+		#region Draw Diagram Logic - Active
+		if (drawingDiagram)
+		{
+			await telemetryEventPublisher.Pusblish(
+											order.Id.ToString(),
+											"az-cosmos",
+											"e-13",
+											ConfirmOrderFlowDiagramPathStatus.Active);
+		}
+		#endregion
+
 		var result = await orderCosmosRepository.AddOrder(orderCosmos);
 
 		if (!result.Success)
 		{
 			billingTask.MarkAsFailed(result.ErrorMessage);
 
+			#region Draw Diagram Logic - Error
+			if (drawingDiagram)
+			{
+				await telemetryEventPublisher.Pusblish(
+										order.Id.ToString(),
+										"az-cosmos",
+										"e-13",
+										ConfirmOrderFlowDiagramPathStatus.Error);
+
+				await telemetryEventPublisher.Pusblish(
+										order.Id.ToString(),
+										"err-flow",
+										"e-19",
+										ConfirmOrderFlowDiagramPathStatus.Error);
+			}
+			#endregion
+
 			_logger.LogError("Failed to add Order {OrderNumber} to CosmosDB. Error: {ErrorMessage}", order.OrderNumber, result.ErrorMessage);
 			return false;
 		}
 		else
 		{
+			#region Draw Diagram Logic - Completed/Active
+			if (drawingDiagram)
+			{
+				await telemetryEventPublisher.Pusblish(
+				order.Id.ToString(),
+				"az-cosmos",
+				"e-13",
+				ConfirmOrderFlowDiagramPathStatus.Completed);
+
+				await telemetryEventPublisher.Pusblish(
+					order.Id.ToString(),
+					"az-fn-installments",
+					"e-15",
+					ConfirmOrderFlowDiagramPathStatus.Active);
+
+				await telemetryEventPublisher.Pusblish(
+					order.Id.ToString(),
+					"az-blob",
+					"e-16",
+					ConfirmOrderFlowDiagramPathStatus.Active);
+			}
+			#endregion
+
 			_logger.LogInformation("Order {OrderNumber} successfully saved to CosmosDB", order.OrderNumber);
 		}
 

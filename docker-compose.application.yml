@@ -79,6 +79,7 @@ services:
 
   backoffice-worker:
     container_name: backoffice-worker
+    restart: unless-stopped
     build:
       context: .
       dockerfile: src/Backoffice/backoffice-worker/Dockerfile
@@ -89,14 +90,26 @@ services:
       - CosmosDBSettings__Secret=[COSMOS_SECRET]
       - CosmosDBSettings__Endpoint=[COSMOS_ENDPOINT]
       - CosmosDBSettings__Database=orchwaredb
+      - RabbitMQSettings__Host=rabbit
+      - RabbitMQSettings__Port=5672
+      - RabbitMQSettings__VHost=/
+      - RabbitMQSettings__Username=admin
+      - RabbitMQSettings__Password=admin
       - ConnectionStrings__MSSQLDbConnection=Server=mssql;Database=BackOffice_DemoDb;User Id=sa;Password=Test123#;TrustServerCertificate=True;MultipleActiveResultSets=True
       - SEQ_URL=http://seq:5341
     depends_on:
-      - mssql
-      - otel-collector
-      - prometheus
-      - tempo
-      - seq
+      mssql:
+        condition: service_healthy
+      rabbit:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+      prometheus:
+        condition: service_started
+      tempo:
+        condition: service_started
+      seq:
+        condition: service_started
     networks:
       - orchware-network
 
