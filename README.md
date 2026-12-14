@@ -465,6 +465,7 @@ Orchware streams real-time order workflow telemetry over **SignalR** (`/orderTel
   <img src="git_docs/images/trelemetry_notif.png" alt="OrderTelemetryFlow SignalR Console Output" width="600" />
 </p>
 
+[![YouTube](https://img.shields.io/badge/YouTube-%23FF0000.svg?style=for-the-badge&logo=YouTube&logoColor=white)](https://www.youtube.com/watch?v=TmxcRnDFs60)
 ## Important – Azure Services & Business Workflows
 
 Orchware uses two Azure Functions and Azure Blob Storage with Event Grid to support its invoice generation, document management, and payment simulation workflows.
